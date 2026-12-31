@@ -34,8 +34,11 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <list>
 #include "../abstract_hardware_model.h"
 #include "../option_parser.h"
@@ -314,6 +317,7 @@ class memory_config {
 
     m_address_mapping.init(m_n_mem, m_n_sub_partition_per_memory_channel,
                            shader_config);
+
     m_L2_config.init(&m_address_mapping);
 
     m_valid = true;
@@ -448,6 +452,29 @@ class gpgpu_sim_config : public power_config,
   }
   void reg_options(class OptionParser *opp);
   void init() {
+    if (!std::isfinite(intermittent_power_failure_rate) ||
+        intermittent_power_failure_rate < 0 ||
+        (jgpu_enabled && intermittent_power_failure_rate <= 0) ||
+        (igpu_enabled && intermittent_power_failure_rate <= 0) ||
+        (jgpu_enabled && igpu_enabled) ||
+        !std::isfinite(intermittent_power_checkpoint_bandwidth) ||
+        intermittent_power_checkpoint_bandwidth <= 0 ||
+        !std::isfinite(intermittent_power_checkpoint_energy_per_byte_cache) ||
+        intermittent_power_checkpoint_energy_per_byte_cache < 0 ||
+        !std::isfinite(intermittent_power_checkpoint_energy_per_byte_register) ||
+        intermittent_power_checkpoint_energy_per_byte_register < 0 ||
+        !std::isfinite(intermittent_power_cache_write_seconds) ||
+        intermittent_power_cache_write_seconds < 0 ||
+        !std::isfinite(intermittent_power_outage_seconds) ||
+        intermittent_power_outage_seconds < 0) {
+      fprintf(stderr,
+              "ERROR: invalid intermittent power parameters; rate, energy, "
+              "cache write time, and outage must be non-negative; jGPU "
+              "and iGPU require a positive failure rate and cannot be "
+              "enabled together; and "
+              "checkpoint bandwidth must be positive.\n");
+      exit(1);
+    }
     gpu_stat_sample_freq = 10000;
     gpu_runtime_stat_flag = 0;
     sscanf(gpgpu_runtime_stat, "%d:%x", &gpu_stat_sample_freq,
@@ -478,6 +505,7 @@ class gpgpu_sim_config : public power_config,
   unsigned get_core_freq() const { return core_freq; }
   unsigned num_shader() const { return m_shader_config.num_shader(); }
   unsigned num_cluster() const { return m_shader_config.n_simt_clusters; }
+  bool is_igpu_enabled() const { return igpu_enabled; }
   unsigned get_max_concurrent_kernel() const { return max_concurrent_kernel; }
 
   /**
@@ -533,6 +561,17 @@ class gpgpu_sim_config : public power_config,
   bool gpgpu_flush_l1_cache;
   bool gpgpu_flush_l2_cache;
   bool gpu_deadlock_detect;
+  double intermittent_power_failure_rate;
+  unsigned intermittent_power_seed;
+  bool jgpu_enabled;
+  unsigned long long jgpu_checkpoint_aux_bytes_per_sm;
+  bool igpu_enabled;
+  unsigned long long igpu_checkpoint_pdom_bytes_per_sm;
+  double intermittent_power_checkpoint_bandwidth;
+  double intermittent_power_checkpoint_energy_per_byte_cache;
+  double intermittent_power_checkpoint_energy_per_byte_register;
+  double intermittent_power_cache_write_seconds;
+  double intermittent_power_outage_seconds;
   int gpgpu_frfcfs_dram_sched_queue_size;
   int gpgpu_cflog_interval;
   char *gpgpu_clock_domains;
@@ -795,6 +834,15 @@ class gpgpu_sim : public gpgpu_t {
 
   //// configuration parameters ////
   const gpgpu_sim_config &m_config;
+  std::mt19937_64 m_power_failure_rng;
+  std::exponential_distribution<double> m_power_failure_interval;
+  double m_next_power_failure_time;
+  double m_power_failure_overhead_seconds;
+  double m_power_failure_checkpoint_energy;
+  unsigned long long m_power_failure_count;
+  unsigned long long m_power_failure_checkpoint_bytes_cache;
+  unsigned long long m_power_failure_checkpoint_bytes_register;
+  unsigned long long m_power_failure_checkpoint_bytes_aux;
 
   const struct cudaDeviceProp *m_cuda_properties;
   const shader_core_config *m_shader_config;
@@ -823,6 +871,9 @@ class gpgpu_sim : public gpgpu_t {
   void clear_executed_kernel_info();  //< clear the kernel information after
                                       // stat printout
   virtual void createSIMTCluster() = 0;
+  unsigned long long intermittent_power_checkpoint_cache_size() const;
+  unsigned long long intermittent_power_checkpoint_register_size() const;
+  void handle_intermittent_power_failure();
 
  public:
   unsigned long long gpu_sim_insn;
