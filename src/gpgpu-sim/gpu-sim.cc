@@ -798,8 +798,6 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
       &intermittent_power_checkpoint_energy_per_byte_register,
       "Register checkpoint energy per byte in joules",
       "40.032e-12");
-
-      
   option_parser_register(
       opp, "-intermittent_power_outage_seconds", OPT_DOUBLE,
       &intermittent_power_outage_seconds,
@@ -1045,6 +1043,10 @@ void gpgpu_sim::set_kernel_done(kernel_info_t *kernel) {
     }
   }
   assert(k != m_running_kernels.end());
+}
+
+void nothing(){
+  return 0
 }
 
 void gpgpu_sim::stop_all_running_kernels() {
