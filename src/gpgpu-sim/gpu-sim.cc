@@ -1107,10 +1107,6 @@ void gpgpu_sim::set_kernel_done(kernel_info_t *kernel) {
   assert(k != m_running_kernels.end());
 }
 
-void nothing(){
-  return 0
-}
-
 void gpgpu_sim::stop_all_running_kernels() {
   std::vector<kernel_info_t *>::iterator k;
   for (k = m_running_kernels.begin(); k != m_running_kernels.end(); ++k) {
